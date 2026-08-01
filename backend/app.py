@@ -18,6 +18,7 @@ from slowapi.errors import RateLimitExceeded
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from fastapi_cache.decorator import cache
+from fastapi.responses import Response
 
 load_dotenv()
 
@@ -91,6 +92,10 @@ async def root():
 @app.get("/healthz")
 async def health_check():
     return {"status": "ok"}
+
+@app.head("/healthz")
+async def health_check_head():
+    return Response(status_code=200)
 
 @app.get("/db_status")
 async def database_status():
