@@ -12,7 +12,6 @@ const NAV_LINKS = [
   { to: '/dashboard', label: 'Overview', num: '01', end: true },
   { to: '/dashboard/repositories', label: 'Repositories', num: '02', end: false },
   { to: '/dashboard/analytics', label: 'Analytics', num: '03', end: false },
-  { to: '/dashboard/settings', label: 'Settings', num: '04', end: false },
 ];
 
 const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {

@@ -1,29 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useClerk, useUser } from '@clerk/clerk-react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useApi } from './api';
+import DevCard, { type Dna } from './DevCard';
+import { cardToPng, canCopyImage, canShareFiles } from './cardExport';
 
 interface UserMenuProps {
   /** 'nav' = avatar trigger. 'sidebar' = full-width row trigger with name. */
   variant?: 'nav' | 'sidebar';
 }
 
-type Stats = { total_repos: number; total_commits: number; total_prs: number };
-
-const Chevron = () => (
-  <svg className="w-3.5 h-3.5 ml-auto opacity-30 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="square" strokeWidth={2.5} d="M9 6l6 6-6 6" />
-  </svg>
-);
-
 const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
   const { user } = useUser();
   const { signOut } = useClerk();
   const api = useApi();
   const [open, setOpen] = useState(false);
-  const [stats, setStats] = useState<Stats | null>(null);
+  const [dna, setDna] = useState<Dna | null>(null);
+  const [status, setStatus] = useState<{ on: string; msg: string } | null>(null); // feedback shown on the clicked button
+  const cardRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -38,23 +34,54 @@ const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
 
   // Fetch once, on first open
   useEffect(() => {
-    if (!open || stats || !user) return;
-    api('/stats')
+    if (!open || dna || !user) return;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    api(`/dna?tz=${encodeURIComponent(tz)}`)
       .then(r => (r.ok ? r.json() : null))
-      .then(d => d && setStats(d))
+      .then(d => d && setDna(d))
       .catch(() => {});
-  }, [open, stats, user, api]);
+  }, [open, dna, user, api]);
 
   if (!user) return null;
 
   const github = user.externalAccounts.find(a => a.provider === 'github')?.username || user.username;
   const name = user.fullName || github || 'Developer';
-  const email = user.primaryEmailAddress?.emailAddress;
   const isSidebar = variant === 'sidebar';
   const close = () => setOpen(false);
+  const fileName = `devtrackr-${github || 'dev'}-id.png`;
 
-  const row = 'group flex items-center gap-4 w-full px-6 py-3.5 text-xs font-bold uppercase tracking-widest text-black/70 hover:bg-black hover:text-white transition-colors text-left';
-  const num = 'text-[10px] font-black opacity-40 w-4';
+  const flash = (on: string, msg: string) => { setStatus({ on, msg }); setTimeout(() => setStatus(null), 2000); };
+  const label = (on: string, text: string) => (status?.on === on ? status.msg : text);
+  const png = () => cardToPng(cardRef.current!);
+
+  const download = async () => {
+    try {
+      const url = URL.createObjectURL(await png());
+      const a = Object.assign(document.createElement('a'), { href: url, download: fileName });
+      a.click();
+      URL.revokeObjectURL(url);
+      flash('download', 'Saved ✓');
+    } catch { flash('download', 'Failed'); }
+  };
+  const copy = async () => {
+    try {
+      // Pass the promise, not the blob: Safari needs write() called inside the click
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]);
+      flash('copy', 'Copied ✓');
+    } catch { flash('copy', 'Failed'); }
+  };
+  const share = async () => {
+    try {
+      const file = new File([await png()], fileName, { type: 'image/png' });
+      await navigator.share({ files: [file], title: `${name} · Dev ID`, text: `My coding DNA: ${dna?.persona} on DevTrackr` });
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') flash('share', 'Failed');
+    }
+  };
+
+  const btn = 'flex-1 py-2.5 border border-black text-[10px] font-black uppercase tracking-widest hover:bg-black hover:text-white transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-black';
+
+  const row = 'group flex items-center gap-4 w-full px-6 py-2.5 text-xs font-bold uppercase tracking-widest text-black/70 hover:bg-black hover:text-white transition-colors text-left';
 
   return (
     <>
@@ -101,7 +128,7 @@ const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
                 className="fixed top-0 right-0 z-[100] h-[100dvh] w-full sm:w-[400px] bg-white border-l border-black flex flex-col text-black"
               >
                 {/* Header */}
-                <div className="h-16 px-6 flex items-center justify-between border-b border-black/8 shrink-0">
+                <div className="h-14 px-6 flex items-center justify-between border-b border-black/8 shrink-0">
                   <span className="text-[10px] font-black uppercase tracking-[0.2em] text-black/40">Profile</span>
                   <button onClick={close} aria-label="Close profile" className="p-1.5 -mr-1.5 hover:bg-black hover:text-white transition-colors">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -110,61 +137,46 @@ const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
                   </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto">
-                  {/* Identity */}
-                  <div className="px-6 py-7 flex items-center gap-5">
-                    <img src={user.imageUrl} alt="" className="w-20 h-20 object-cover border border-black shadow-[4px_4px_0_0_#000] shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-lg font-black uppercase tracking-tight leading-tight truncate">{name}</p>
-                      {email && <p className="text-xs text-black/50 truncate mt-1">{email}</p>}
-                      <Link
-                        to="/dashboard/settings"
-                        onClick={close}
-                        className="inline-block mt-2.5 text-[10px] font-black uppercase tracking-widest border-b border-black pb-0.5 hover:opacity-60 transition-opacity"
-                      >
-                        Edit profile →
-                      </Link>
-                    </div>
-                  </div>
-
-                  {/* Activity */}
-                  <div className="px-6 pb-7">
-                    <div className="flex items-baseline justify-between mb-3">
-                      <span className="text-xs font-black uppercase tracking-widest">Your activity</span>
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-black/35">All time</span>
-                    </div>
-                    <div className="grid grid-cols-3 border border-black">
-                      {([
-                        ['Repos', stats?.total_repos],
-                        ['Commits', stats?.total_commits],
-                        ['PRs', stats?.total_prs],
-                      ] as const).map(([label, value], i) => (
-                        <div key={label} className={`py-4 text-center ${i < 2 ? 'border-r border-black' : ''}`}>
-                          <div className="text-2xl font-black tracking-tight tabular-nums">{value ?? '—'}</div>
-                          <div className="text-[10px] font-bold uppercase tracking-widest text-black/45 mt-0.5">{label}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Account links (app navigation lives in the sidebar / navbar) */}
-                  <nav className="border-t border-black/8 py-2">
-                    {github && (
-                      <a href={`https://github.com/${github}`} target="_blank" rel="noreferrer" className={row}>
-                        <span className={num}>01</span>GitHub @{github}<span className="ml-auto opacity-40 group-hover:opacity-100">↗</span>
-                      </a>
+                <div className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-4">
+                  {/* The card */}
+                  <motion.div
+                    initial={{ rotate: -3, y: 24, opacity: 0 }}
+                    animate={{ rotate: 0, y: 0, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 220, damping: 18, delay: 0.1 }}
+                    className="shadow-[6px_6px_0_0_#000]"
+                  >
+                    {dna ? (
+                      <DevCard ref={cardRef} dna={dna} name={name} handle={github} avatarUrl={user.imageUrl} issued={user.createdAt} />
+                    ) : (
+                      <div className="aspect-[4/5] bg-black/5 animate-pulse border border-black" />
                     )}
-                    <Link to="/dashboard/settings" onClick={close} className={row}>
-                      <span className={num}>{github ? '02' : '01'}</span>Account settings<Chevron />
-                    </Link>
-                  </nav>
+                  </motion.div>
+
+                  {/* Share */}
+                  <div className="flex gap-2">
+                    <button onClick={download} disabled={!dna} className={btn}>{label('download', 'Download')}</button>
+                    {canCopyImage() && <button onClick={copy} disabled={!dna} className={btn}>{label('copy', 'Copy image')}</button>}
+                    {canShareFiles() && <button onClick={share} disabled={!dna} className={btn}>{label('share', 'Share')}</button>}
+                  </div>
+                  <span className="sr-only" aria-live="polite">{status?.msg}</span>
                 </div>
+
+                <nav className="border-t border-black/8 py-0.5 shrink-0">
+                  <Link to="/dashboard/settings" onClick={close} className={row}>
+                    Edit profile<span className="ml-auto opacity-40 group-hover:opacity-100">→</span>
+                  </Link>
+                  {github && (
+                    <a href={`https://github.com/${github}`} target="_blank" rel="noreferrer" className={row}>
+                      GitHub @{github}<span className="ml-auto opacity-40 group-hover:opacity-100">↗</span>
+                    </a>
+                  )}
+                </nav>
 
                 {/* Footer */}
                 <div className="border-t border-black shrink-0">
                   <button
                     onClick={() => signOut({ redirectUrl: '/' })}
-                    className="flex items-center gap-4 w-full px-6 py-4 text-xs font-black uppercase tracking-widest text-red-600 hover:bg-red-600 hover:text-white transition-colors"
+                    className="flex items-center gap-4 w-full px-6 py-3.5 text-xs font-black uppercase tracking-widest text-red-600 hover:bg-red-600 hover:text-white transition-colors"
                   >
                     <span className="w-4">→</span>Sign out
                   </button>

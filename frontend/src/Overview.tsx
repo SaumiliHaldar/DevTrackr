@@ -207,37 +207,6 @@ const Overview: React.FC<OverviewProps> = ({ stats, repos, isSyncing, isLoading 
 
         {/* Right Column */}
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-5 sm:gap-6">
-          {/* Performance Card */}
-          <motion.div 
-            variants={itemVariants}
-            whileHover={{ y: -2 }}
-            className="bg-black text-white p-7 relative overflow-hidden cursor-pointer"
-          >
-            <div className="relative z-10">
-              <span className="text-xs uppercase tracking-widest font-bold opacity-50 block mb-5">Performance</span>
-              <h3 className="text-xl font-black tracking-tight uppercase mb-3">Raw Throughput</h3>
-              <p className="text-xs uppercase tracking-wider opacity-50 leading-relaxed mb-6">
-                Deep-dive into your coding velocity and commit density across all repositories.
-              </p>
-              <NavLink 
-                to="/dashboard/analytics"
-                className="text-xs font-bold uppercase tracking-widest underline underline-offset-4 decoration-white/25 hover:decoration-white transition-all inline-block"
-              >
-                View Details →
-              </NavLink>
-            </div>
-            <motion.div 
-              animate={{ rotate: [0, 360] }}
-              transition={{ repeat: Infinity, duration: 20, ease: "linear" }}
-              className="absolute -top-8 -right-8 w-28 h-28 border-2 border-white/8 rounded-full"
-            />
-            <motion.div 
-              animate={{ rotate: [360, 0] }}
-              transition={{ repeat: Infinity, duration: 15, ease: "linear" }}
-              className="absolute -bottom-6 -right-6 w-20 h-20 bg-white/5"
-            />
-          </motion.div>
-
           {/* Tech Stack Chart */}
           <motion.div variants={itemVariants} className="bg-white border border-black/8 p-6 flex flex-col flex-1">
             <div className="flex items-center justify-between mb-1">
