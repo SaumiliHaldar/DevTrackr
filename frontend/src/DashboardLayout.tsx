@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { UserButton, useUser } from '@clerk/clerk-react';
+import UserMenu from './UserMenu';
 import { NavLink } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Variants } from 'framer-motion';
@@ -12,10 +12,10 @@ const NAV_LINKS = [
   { to: '/dashboard', label: 'Overview', num: '01', end: true },
   { to: '/dashboard/repositories', label: 'Repositories', num: '02', end: false },
   { to: '/dashboard/analytics', label: 'Analytics', num: '03', end: false },
+  { to: '/dashboard/settings', label: 'Settings', num: '04', end: false },
 ];
 
 const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
-  const { user } = useUser();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => 
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
@@ -108,33 +108,30 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
 
         {/* Sidebar Footer */}
         <div className="px-4 py-4 border-t border-black/8">
-          <div className="flex items-center gap-3">
-            <UserButton afterSignOutUrl="/" />
-            <div className="flex flex-col overflow-hidden min-w-0">
-              <span className="text-sm font-bold truncate">{user?.fullName || 'User'}</span>
-              <span className="text-xs text-muted-foreground uppercase tracking-wide font-semibold">Developer</span>
-            </div>
-          </div>
+          <UserMenu variant="sidebar" />
         </div>
       </motion.aside>
 
       {/* Mobile Header */}
       <div className="md:hidden sticky top-0 z-40 bg-white border-b border-black/8 px-4 h-14 flex items-center justify-between shrink-0">
-        <NavLink to="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
-          <div className="w-5 h-5 bg-black text-white flex items-center justify-center font-black text-xs">D</div>
-          <span className="text-sm font-black uppercase tracking-tight">DevTrackr</span>
-        </NavLink>
-        <button 
-          onClick={() => setIsSidebarOpen(true)} 
-          className="p-2 -mr-1"
-          aria-label="Open sidebar"
-        >
-          <div className="flex flex-col gap-1">
-            <div className="w-5 h-0.5 bg-black" />
-            <div className="w-5 h-0.5 bg-black" />
-            <div className="w-3.5 h-0.5 bg-black" />
-          </div>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsSidebarOpen(true)}
+            className="p-2 -ml-2 hover:bg-black/5 transition-colors"
+            aria-label="Open sidebar"
+          >
+            <div className="flex flex-col gap-1">
+              <div className="w-5 h-0.5 bg-black" />
+              <div className="w-5 h-0.5 bg-black" />
+              <div className="w-3.5 h-0.5 bg-black" />
+            </div>
+          </button>
+          <NavLink to="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
+            <div className="w-5 h-5 bg-black text-white flex items-center justify-center font-black text-xs">D</div>
+            <span className="text-sm font-black uppercase tracking-tight">DevTrackr</span>
+          </NavLink>
+        </div>
+        <UserMenu />
       </div>
 
       {/* Main Content */}

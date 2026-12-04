@@ -6,6 +6,7 @@ import DashboardLayout from './DashboardLayout';
 import Overview from './Overview';
 import Repositories from './Repositories';
 import Analytics from './Analytics';
+import Settings from './Settings';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
@@ -195,6 +196,7 @@ const Dashboard: React.FC = () => {
                 />
               }
             />
+            <Route path="settings" element={<Settings />} />
           </Routes>
         </motion.div>
       </AnimatePresence>

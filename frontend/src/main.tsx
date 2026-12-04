@@ -13,7 +13,21 @@ if (!PUBLISHABLE_KEY) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ClerkProvider publishableKey={PUBLISHABLE_KEY}>
+    <ClerkProvider
+      publishableKey={PUBLISHABLE_KEY}
+      appearance={{
+        variables: {
+          colorPrimary: '#000000',
+          colorText: '#000000',
+          borderRadius: '0',
+          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        },
+        elements: {
+          cardBox: { boxShadow: '6px 6px 0 0 #000', border: '1px solid #000' },
+          formButtonPrimary: { textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 900 },
+        },
+      }}
+    >
       <App />
       <Analytics />
     </ClerkProvider>

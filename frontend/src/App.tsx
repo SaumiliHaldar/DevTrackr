@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   SignedIn, 
   SignedOut, 
   SignInButton, 
-  UserButton,
   useAuth
 } from '@clerk/clerk-react';
 import { BrowserRouter, Routes, Route, Link, Navigate } from 'react-router-dom';
@@ -11,10 +10,23 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Dashboard from './Dashboard';
 import InteractiveHero from './InteractiveHero';
 import Documentation from './Documentation';
+import UserMenu from './UserMenu';
+
+const NAV_ITEMS = [
+  { label: 'Features', href: '#features' },
+  { label: 'AI Insights', href: '#aiinsights' },
+];
 
 const LandingPage: React.FC = () => {
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsMenuOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isMenuOpen]);
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -46,102 +58,120 @@ const LandingPage: React.FC = () => {
         transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
         className="fixed top-0 w-full z-50 bg-white/90 backdrop-blur-sm border-b border-black/8"
       >
-        <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-2.5 transition-opacity hover:opacity-80">
-            <motion.div 
-              className="w-6 h-6 bg-black text-white flex items-center justify-center font-black text-xs shrink-0"
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
+          {/* Left: hamburger (mobile) + logo */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              className="md:hidden p-2 -ml-2 hover:bg-black/5 transition-colors"
+              onClick={() => setIsMenuOpen(true)}
+              aria-label="Open menu"
+              aria-haspopup="dialog"
+              aria-expanded={isMenuOpen}
             >
-              D
-            </motion.div>
-            <span className="text-sm font-black tracking-tight uppercase">DevTrackr</span>
-          </Link>
-
-          {/* Desktop Nav */}
-          <div className="hidden md:flex items-center gap-8">
-            <div className="flex items-center gap-6 text-xs uppercase tracking-widest font-bold text-muted-foreground">
-              {['Features', 'AI Insights'].map((item) => (
-                <motion.a 
-                  key={item}
-                  href={`#${item.toLowerCase().replace(' ', '')}`}
-                  whileHover={{ color: '#000' }}
-                  className="transition-colors"
-                >
-                  {item}
-                </motion.a>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-4">
-              <SignedOut>
-                <SignInButton mode="modal">
-                  <motion.button 
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.97 }}
-                    className="px-5 py-2 border border-black text-black hover:bg-black hover:text-white transition-all text-xs font-black uppercase tracking-widest"
-                  >
-                    Sign In
-                  </motion.button>
-                </SignInButton>
-              </SignedOut>
-              <SignedIn>
-                <Link to="/dashboard" className="text-xs font-black uppercase tracking-widest text-black border border-black px-5 py-2 hover:bg-black hover:text-white transition-all">Dashboard</Link>
-                <UserButton afterSignOutUrl="/" />
-              </SignedIn>
-            </div>
+              <div className="flex flex-col gap-1">
+                <span className="block w-5 h-0.5 bg-black" />
+                <span className="block w-5 h-0.5 bg-black" />
+                <span className="block w-3.5 h-0.5 bg-black" />
+              </div>
+            </button>
+            <Link to="/" className="flex items-center gap-2.5 transition-opacity hover:opacity-80">
+              <div className="w-6 h-6 bg-black text-white flex items-center justify-center font-black text-xs shrink-0">D</div>
+              <span className="text-sm font-black tracking-tight uppercase">DevTrackr</span>
+            </Link>
           </div>
 
-          {/* Mobile Hamburger */}
-          <button 
-            className="md:hidden p-2 -mr-1"
-            onClick={() => setIsMenuOpen(!isMenuOpen)}
-            aria-label="Toggle menu"
-          >
-            <div className="w-5 flex flex-col gap-1">
-              <motion.span animate={isMenuOpen ? { rotate: 45, y: 6 } : { rotate: 0, y: 0 }} className="block w-5 h-0.5 bg-black origin-center" />
-              <motion.span animate={isMenuOpen ? { opacity: 0, scaleX: 0 } : { opacity: 1, scaleX: 1 }} className="block w-5 h-0.5 bg-black" />
-              <motion.span animate={isMenuOpen ? { rotate: -45, y: -6 } : { rotate: 0, y: 0 }} className="block w-5 h-0.5 bg-black origin-center" />
-            </div>
-          </button>
-        </div>
+          {/* Center: boxed nav (desktop) */}
+          <div className="hidden md:flex items-center gap-0.5 border border-black/15 p-1">
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="px-3 lg:px-5 py-1.5 text-xs uppercase tracking-widest font-bold text-muted-foreground hover:bg-black hover:text-white transition-colors whitespace-nowrap"
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
 
-        {/* Mobile Menu */}
-        <AnimatePresence>
-          {isMenuOpen && (
-            <motion.div 
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
-              className="md:hidden overflow-hidden bg-white border-t border-black/8"
+          {/* Right: auth */}
+          <div className="flex items-center justify-end gap-3">
+            <SignedOut>
+              <SignInButton mode="modal">
+                <button className="px-4 sm:px-5 py-2 border border-black text-black hover:bg-black hover:text-white transition-colors text-xs font-black uppercase tracking-widest">
+                  Sign In
+                </button>
+              </SignInButton>
+            </SignedOut>
+            <SignedIn>
+              <Link to="/dashboard" className="hidden sm:inline-block text-xs font-black uppercase tracking-widest text-black border border-black px-5 py-2 hover:bg-black hover:text-white transition-colors">Dashboard</Link>
+              <UserMenu />
+            </SignedIn>
+          </div>
+        </div>
+      </motion.nav>
+
+      {/* Mobile menu: left sheet (outside the transformed nav so `fixed` is viewport-relative) */}
+      <AnimatePresence>
+        {isMenuOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsMenuOpen(false)}
+              className="md:hidden fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px]"
+            />
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 380, damping: 40 }}
+              className="md:hidden fixed top-0 left-0 z-[80] h-[100dvh] w-[80%] max-w-[300px] bg-white border-r border-black flex flex-col"
             >
-              <div className="px-5 py-5 flex flex-col gap-4">
-                {['Features', 'AI Insights'].map((item) => (
-                  <a 
-                    key={item}
-                    href={`#${item.toLowerCase().replace(' ', '')}`}
+              <div className="h-16 px-5 flex items-center justify-between border-b border-black/8 shrink-0">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-black/40">Menu</span>
+                <button onClick={() => setIsMenuOpen(false)} aria-label="Close menu" className="p-1.5 -mr-1.5 hover:bg-black hover:text-white transition-colors">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="square" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <nav className="flex-1 py-2">
+                {NAV_ITEMS.map((item, i) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
                     onClick={() => setIsMenuOpen(false)}
-                    className="text-sm font-bold uppercase tracking-widest text-muted-foreground hover:text-black transition-colors py-1"
+                    className="flex items-center gap-4 px-5 py-3.5 text-xs font-bold uppercase tracking-widest text-black/70 hover:bg-black hover:text-white transition-colors"
                   >
-                    {item}
+                    <span className="text-[10px] font-black opacity-40 w-4">0{i + 1}</span>{item.label}
                   </a>
                 ))}
-                <div className="pt-4 border-t border-black/8 flex items-center justify-between">
-                  <SignedOut>
-                    <SignInButton mode="modal">
-                      <button className="text-sm font-black uppercase tracking-widest text-black">Sign In →</button>
-                    </SignInButton>
-                  </SignedOut>
-                  <SignedIn>
-                    <Link to="/dashboard" className="text-sm font-black uppercase tracking-widest text-black">Dashboard</Link>
-                    <UserButton afterSignOutUrl="/" />
-                  </SignedIn>
-                </div>
+                <Link
+                  to="/documentation"
+                  onClick={() => setIsMenuOpen(false)}
+                  className="flex items-center gap-4 px-5 py-3.5 text-xs font-bold uppercase tracking-widest text-black/70 hover:bg-black hover:text-white transition-colors"
+                >
+                  <span className="text-[10px] font-black opacity-40 w-4">0{NAV_ITEMS.length + 1}</span>Documentation
+                </Link>
+              </nav>
+              <div className="border-t border-black p-5 shrink-0">
+                <SignedOut>
+                  <SignInButton mode="modal">
+                    <button onClick={() => setIsMenuOpen(false)} className="w-full py-3 bg-black text-white text-xs font-black uppercase tracking-widest">Sign In →</button>
+                  </SignInButton>
+                </SignedOut>
+                <SignedIn>
+                  <Link to="/dashboard" className="block w-full py-3 bg-black text-white text-center text-xs font-black uppercase tracking-widest">Dashboard →</Link>
+                </SignedIn>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.nav>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Main Content */}
       <main className="pt-16">
@@ -324,7 +354,6 @@ const LandingPage: React.FC = () => {
             >
                <div className="relative z-10">
                  <div className="flex items-center gap-2 mb-6">
-                   <div className="w-2 h-2 bg-white rounded-full" />
                    <h4 className="text-xs font-black tracking-widest uppercase text-white">Live Insight Example</h4>
                  </div>
                  <p className="text-sm leading-relaxed text-white/85">
