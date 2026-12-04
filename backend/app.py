@@ -20,6 +20,8 @@ from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from fastapi_cache.decorator import cache
 from fastapi.responses import Response
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from dna import coding_dna
 
 load_dotenv()
 
@@ -442,6 +444,28 @@ async def get_user_stats(clerk_user_id: str = Depends(current_user_id)):
         "languages": languages,
         "productivity_score": round(productivity_score, 1)
     }
+
+
+# Coding DNA: when this developer actually codes, in their own timezone
+@app.get("/dna")
+@cache(expire=300)
+async def get_coding_dna(tz: str = "UTC", clerk_user_id: str = Depends(current_user_id)):
+    try:
+        ZoneInfo(tz)  # only real IANA names reach Postgres
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = "UTC"
+    user = await db.user.find_unique(where={'clerkId': clerk_user_id})
+    if not user:
+        return coding_dna([])
+    # "date" is stored as UTC without a zone: tag it UTC, then convert to the user's local time
+    rows = await db.query_raw(
+        '''SELECT to_char(l.t, 'YYYY-MM-DD') AS day, EXTRACT(hour FROM l.t)::int AS hour, count(*)::int AS n
+           FROM (SELECT ("date" AT TIME ZONE 'UTC') AT TIME ZONE $2 AS t
+                 FROM "GitCommit" WHERE "userId" = $1) l
+           GROUP BY day, hour''',
+        user.id, tz,
+    )
+    return {**coding_dna([(datetime.strptime(r['day'], '%Y-%m-%d').date(), r['hour'], r['n']) for r in rows]), "tz": tz}
 
 
 # User Activity (last 30 days commit heatmap)
