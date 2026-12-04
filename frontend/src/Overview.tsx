@@ -136,10 +136,9 @@ const Overview: React.FC<OverviewProps> = ({ stats, repos, isSyncing, isLoading 
           <motion.div variants={itemVariants} className="bg-white border border-black/8">
             <div className="px-5 py-4 border-b border-black/8 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-1.5 h-1.5 bg-black rounded-full" />
                 <h2 className="text-sm font-black uppercase tracking-widest">Recent Repositories</h2>
               </div>
-              <NavLink to="/dashboard/repositories" className="text-xs font-bold uppercase tracking-widest text-muted-foreground hover:text-black transition-colors">View All →</NavLink>
+              <NavLink to="/dashboard/repositories" className="shrink-0 whitespace-nowrap text-xs font-bold uppercase tracking-widest text-muted-foreground hover:text-black transition-colors">View All →</NavLink>
             </div>
 
             <div className="divide-y divide-black/5">

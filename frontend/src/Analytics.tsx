@@ -107,7 +107,7 @@ const Analytics: React.FC<AnalyticsProps> = ({ activityData, insight, isGenerati
               <h2 className="text-sm font-black uppercase tracking-widest">Commit Activity</h2>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wide">Last 30 days</span>
+              <span className="whitespace-nowrap text-xs text-muted-foreground font-semibold uppercase tracking-wide">Last 30 days</span>
             </div>
           </div>
           

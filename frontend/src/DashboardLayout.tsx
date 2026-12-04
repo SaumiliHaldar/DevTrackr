@@ -52,7 +52,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
         initial={false}
         variants={sidebarVariants}
         animate={!isMobile ? "open" : (isSidebarOpen ? "open" : "closed")}
-        className="w-64 border-r border-black/8 flex flex-col fixed h-[100dvh] bg-white z-50 md:sticky md:top-0 md:translate-x-0 shrink-0"
+        className="w-64 md:w-56 lg:w-64 border-r border-black/8 flex flex-col fixed h-[100dvh] bg-white z-50 md:sticky md:top-0 md:translate-x-0 shrink-0"
       >
         {/* Sidebar Header */}
         <div className="px-6 py-5 border-b border-black/8 flex items-center justify-between">
@@ -95,10 +95,13 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
                   <span className={`text-xs font-black ${isActive ? 'opacity-50 text-white' : 'opacity-30'}`}>{link.num}</span>
                   <span className="uppercase tracking-wide">{link.label}</span>
                   {isActive && (
-                    <motion.div 
+                    <motion.svg
                       layoutId="nav-indicator"
-                      className="ml-auto w-1 h-1 bg-white rounded-full"
-                    />
+                      className="ml-auto w-3.5 h-3.5"
+                      fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden
+                    >
+                      <path strokeLinecap="square" strokeWidth={2.5} d="M9 6l6 6-6 6" />
+                    </motion.svg>
                   )}
                 </>
               )}

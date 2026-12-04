@@ -53,12 +53,6 @@ const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
   const isSidebar = variant === 'sidebar';
   const close = () => setOpen(false);
 
-  const links = [
-    { to: '/dashboard', label: 'Overview', num: '01' },
-    { to: '/dashboard/repositories', label: 'Repositories', num: '02' },
-    { to: '/dashboard/analytics', label: 'Analytics', num: '03' },
-  ];
-
   const row = 'group flex items-center gap-4 w-full px-6 py-3.5 text-xs font-bold uppercase tracking-widest text-black/70 hover:bg-black hover:text-white transition-colors text-left';
   const num = 'text-[10px] font-black opacity-40 w-4';
 
@@ -153,20 +147,15 @@ const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
                     </div>
                   </div>
 
-                  {/* Navigation */}
+                  {/* Account links (app navigation lives in the sidebar / navbar) */}
                   <nav className="border-t border-black/8 py-2">
-                    {links.map(l => (
-                      <Link key={l.to} to={l.to} onClick={close} className={row}>
-                        <span className={num}>{l.num}</span>{l.label}<Chevron />
-                      </Link>
-                    ))}
                     {github && (
                       <a href={`https://github.com/${github}`} target="_blank" rel="noreferrer" className={row}>
-                        <span className={num}>04</span>GitHub @{github}<span className="ml-auto opacity-40 group-hover:opacity-100">↗</span>
+                        <span className={num}>01</span>GitHub @{github}<span className="ml-auto opacity-40 group-hover:opacity-100">↗</span>
                       </a>
                     )}
                     <Link to="/dashboard/settings" onClick={close} className={row}>
-                      <span className={num}>05</span>Account settings<Chevron />
+                      <span className={num}>{github ? '02' : '01'}</span>Account settings<Chevron />
                     </Link>
                   </nav>
                 </div>

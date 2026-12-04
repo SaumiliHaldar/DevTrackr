@@ -11,7 +11,7 @@ const errMsg = (e: unknown) => {
 };
 
 const Section: React.FC<{ num: string; title: string; desc: string; children: React.ReactNode; danger?: boolean }> = ({ num, title, desc, children, danger }) => (
-  <section className={`bg-white border ${danger ? 'border-red-600/40' : 'border-black/8'} grid lg:grid-cols-[240px_1fr]`}>
+  <section className={`bg-white border ${danger ? 'border-red-600/40' : 'border-black/8'} grid grid-cols-1 lg:grid-cols-[240px_1fr]`}>
     <div className={`p-6 border-b lg:border-b-0 lg:border-r ${danger ? 'border-red-600/20' : 'border-black/8'}`}>
       <span className={`text-[10px] font-black tracking-widest ${danger ? 'text-red-600/60' : 'text-black/30'}`}>{num}</span>
       <h2 className={`text-sm font-black uppercase tracking-wider mt-2 ${danger ? 'text-red-600' : ''}`}>{title}</h2>
@@ -24,7 +24,7 @@ const Section: React.FC<{ num: string; title: string; desc: string; children: Re
 const label = 'block text-[10px] font-black uppercase tracking-widest text-black/50 mb-2';
 const input = 'w-full px-3.5 py-2.5 border border-black/12 bg-white text-sm font-medium outline-none focus:border-black transition-colors disabled:bg-zinc-50 disabled:text-black/40';
 const btnPrimary = 'px-5 py-2.5 bg-black text-white text-xs font-black uppercase tracking-widest hover:bg-black/85 transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-const btnGhost = 'px-4 py-2 border border-black/15 text-xs font-black uppercase tracking-widest hover:border-black transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
+const btnGhost = 'shrink-0 whitespace-nowrap px-4 py-2 border border-black/15 text-xs font-black uppercase tracking-widest hover:border-black transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
 
 const Settings: React.FC = () => {
   const { user } = useUser();
@@ -164,7 +164,7 @@ const Settings: React.FC = () => {
         <Section num="02" title="Email" desc="Addresses linked to your account. Managed through your GitHub sign-in.">
           <ul className="divide-y divide-black/8 border border-black/8">
             {user.emailAddresses.map(e => (
-              <li key={e.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
                 <span className="text-sm font-medium truncate min-w-0">{e.emailAddress}</span>
                 <span className="flex flex-wrap justify-end gap-1.5 shrink-0">
                   {e.id === user.primaryEmailAddressId && <span className="px-2 py-0.5 bg-black text-white text-[10px] font-black uppercase tracking-widest">Primary</span>}

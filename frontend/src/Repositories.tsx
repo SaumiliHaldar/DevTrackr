@@ -284,6 +284,8 @@ const itemVariants: Variants = {
   }
 };
 
+const analyzeBtn = 'px-3 md:px-4 py-2 border border-black text-xs font-black uppercase tracking-widest whitespace-nowrap hover:bg-black hover:text-white transition-colors';
+
 const Repositories: React.FC<RepositoriesProps> = ({ repos, isLoading = false }) => {
   const [search, setSearch] = useState('');
   const [selectedRepo, setSelectedRepo] = useState<any | null>(null);
@@ -337,7 +339,7 @@ const Repositories: React.FC<RepositoriesProps> = ({ repos, isLoading = false })
       {/* Table */}
       <motion.div variants={itemVariants} className="bg-white border border-black/8">
         {/* Table Header */}
-        <div className="hidden md:grid grid-cols-12 px-5 py-3 border-b border-black/8 bg-zinc-50">
+        <div className="hidden lg:grid grid-cols-12 gap-x-4 px-5 py-3 border-b border-black/8 bg-zinc-50">
           <div className="col-span-5 text-xs font-bold uppercase tracking-widest text-muted-foreground">Repository</div>
           <div className="col-span-3 text-xs font-bold uppercase tracking-widest text-muted-foreground">Language</div>
           <div className="col-span-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">Stars</div>
@@ -353,7 +355,7 @@ const Repositories: React.FC<RepositoriesProps> = ({ repos, isLoading = false })
                   <div className="h-3 w-40 bg-black/8 rounded animate-pulse" />
                   <div className="h-2.5 w-24 bg-black/5 rounded animate-pulse" />
                 </div>
-                <div className="hidden md:block h-3 w-16 bg-black/5 rounded animate-pulse" />
+                <div className="hidden lg:block h-3 w-16 bg-black/5 rounded animate-pulse" />
               </div>
             ))
           ) : (
@@ -366,11 +368,11 @@ const Repositories: React.FC<RepositoriesProps> = ({ repos, isLoading = false })
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.98 }}
-                className="flex flex-col md:grid md:grid-cols-12 px-5 py-4 md:items-center hover:bg-black/[0.015] transition-colors gap-3 md:gap-0 group cursor-pointer"
+                className="flex flex-col lg:grid lg:grid-cols-12 px-5 py-4 lg:items-center hover:bg-black/[0.015] transition-colors gap-3 lg:gap-x-4 lg:gap-y-0 group cursor-pointer"
               >
                 {/* Name */}
-                <div className="md:col-span-5 flex items-center gap-3">
-                  <div className="w-9 h-9 md:w-8 md:h-8 bg-black text-white flex items-center justify-center font-black text-sm md:text-xs shrink-0">
+                <div className="lg:col-span-5 flex items-center gap-3">
+                  <div className="w-9 h-9 lg:w-8 lg:h-8 bg-black text-white flex items-center justify-center font-black text-sm lg:text-xs shrink-0">
                     {repo.language?.charAt(0) || '-'}
                   </div>
                   <div className="overflow-hidden min-w-0">
@@ -380,43 +382,41 @@ const Repositories: React.FC<RepositoriesProps> = ({ repos, isLoading = false })
                 </div>
 
                 {/* Mobile stats row */}
-                <div className="md:hidden flex items-center justify-between pt-2 border-t border-black/5">
-                  <div>
+                <div className="lg:hidden grid grid-cols-[1fr_3rem_auto] items-center gap-2 pt-3 border-t border-black/5">
+                  <div className="min-w-0">
                     <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-0.5">Language</p>
-                    <p className="text-sm font-bold uppercase">{repo.language || '—'}</p>
+                    <p className="text-sm font-semibold truncate">{repo.language || '—'}</p>
                   </div>
-                  <div className="text-right">
+                  <div>
                     <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-0.5">Stars</p>
                     <p className="text-sm font-bold">{repo.stargazersCount ?? 0}</p>
                   </div>
                   <motion.button 
                     onClick={(e) => { e.stopPropagation(); setSelectedRepo(repo); }}
-                    whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
-                    className="px-4 py-2 bg-black text-white text-xs font-black uppercase tracking-widest"
+                    className={analyzeBtn}
                   >
                     Analyze
                   </motion.button>
                 </div>
 
                 {/* Desktop: Language */}
-                <div className="hidden md:block md:col-span-3">
+                <div className="hidden lg:block lg:col-span-3">
                   <span className="text-sm font-semibold">{repo.language || '—'}</span>
                   <div className="text-xs text-muted-foreground mt-0.5">{repo.forksCount ?? 0} forks</div>
                 </div>
 
                 {/* Desktop: Stars */}
-                <div className="hidden md:block md:col-span-2">
+                <div className="hidden lg:block lg:col-span-2">
                   <span className="text-sm font-bold">{repo.stargazersCount ?? 0}</span>
                 </div>
 
                 {/* Desktop: Actions */}
-                <div className="hidden md:flex md:col-span-2 justify-end">
+                <div className="hidden lg:flex lg:col-span-2 justify-end">
                   <motion.button 
                     onClick={(e) => { e.stopPropagation(); setSelectedRepo(repo); }}
-                    whileHover={{ scale: 1.04, backgroundColor: '#000', color: '#fff' }}
                     whileTap={{ scale: 0.97 }}
-                    className="px-4 py-1.5 border border-black/15 text-xs font-bold uppercase tracking-widest transition-all"
+                    className={analyzeBtn}
                   >
                     Analyze
                   </motion.button>
