@@ -86,7 +86,7 @@ To set up DevTrackr locally, follow these steps:
 3. **Configure Environment Variables**: Create a `.env.local` file in the `frontend` folder:
     ```env
     VITE_CLERK_PUBLISHABLE_KEY=your_clerk_pub_key
-    VITE_API_URL=http://localhost:8000
+    VITE_API_BASE=http://localhost:8000
     ```
 4. **Start the development server**:
     ```bash

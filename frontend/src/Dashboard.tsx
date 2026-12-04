@@ -7,8 +7,7 @@ import Overview from './Overview';
 import Repositories from './Repositories';
 import Analytics from './Analytics';
 import Settings from './Settings';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { useApi } from './api';
 
 interface UserStats {
   total_commits: number;
@@ -33,6 +32,7 @@ const DEFAULT_STATS: UserStats = {
 const Dashboard: React.FC = () => {
   const { isLoaded, isSignedIn, user } = useUser();
   const location = useLocation();
+  const api = useApi();
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -44,13 +44,9 @@ const Dashboard: React.FC = () => {
   const hasSyncedRef = useRef(false);
 
   // Fetch all dashboard data in parallel, with independent error handling per call
-  const fetchAllData = useCallback(async (userId: string) => {
-    const results = await Promise.allSettled([
-      fetch(`${API_BASE}/stats/${userId}`).then(r => r.ok ? r.json() : Promise.reject(`stats ${r.status}`)),
-      fetch(`${API_BASE}/repos?clerk_user_id=${userId}`).then(r => r.ok ? r.json() : Promise.reject(`repos ${r.status}`)),
-      fetch(`${API_BASE}/activity/${userId}`).then(r => r.ok ? r.json() : Promise.reject(`activity ${r.status}`)),
-      fetch(`${API_BASE}/insight/${userId}`).then(r => r.ok ? r.json() : Promise.reject(`insight ${r.status}`)),
-    ]);
+  const fetchAllData = useCallback(async () => {
+    const get = (path: string) => api(path).then(r => r.ok ? r.json() : Promise.reject(`${path} ${r.status}`));
+    const results = await Promise.allSettled([get('/stats'), get('/repos'), get('/activity'), get('/insight')]);
 
     const [statsResult, reposResult, activityResult, insightResult] = results;
 
@@ -81,7 +77,7 @@ const Dashboard: React.FC = () => {
     } else {
       console.warn('[DevTrackr] Insight fetch failed:', insightResult.reason);
     }
-  }, []);
+  }, [api]);
 
   // Sync user to DB on first load, then fetch all data
   useEffect(() => {
@@ -92,11 +88,10 @@ const Dashboard: React.FC = () => {
     const init = async () => {
       setIsLoading(true);
       try {
-        await fetch(`${API_BASE}/sync-user`, {
+        await api('/sync-user', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            clerkId: user.id,
             email: user.primaryEmailAddress?.emailAddress ?? '',
             name: user.fullName,
             avatarUrl: user.imageUrl,
@@ -105,21 +100,19 @@ const Dashboard: React.FC = () => {
       } catch (e) {
         console.warn('[DevTrackr] sync-user failed:', e);
       }
-      await fetchAllData(user.id);
+      await fetchAllData();
       setIsLoading(false);
     };
 
     init();
-  }, [isLoaded, isSignedIn, user, fetchAllData]);
+  }, [isLoaded, isSignedIn, user, fetchAllData, api]);
 
   // GitHub sync — fetches fresh data afterward
   const handleSync = async () => {
     if (!user?.id) return;
     setIsSyncing(true);
     try {
-      const res = await fetch(`${API_BASE}/sync-github?clerk_user_id=${user.id}`, {
-        method: 'POST',
-      });
+      const res = await api('/sync-github', { method: 'POST' });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         console.error('[DevTrackr] sync-github failed:', res.status, err);
@@ -128,7 +121,7 @@ const Dashboard: React.FC = () => {
       console.error('[DevTrackr] sync-github network error:', e);
     } finally {
       // Always re-fetch whether sync succeeded or not
-      if (user?.id) await fetchAllData(user.id);
+      await fetchAllData();
       setIsSyncing(false);
     }
   };
@@ -138,10 +131,7 @@ const Dashboard: React.FC = () => {
     if (!user?.id || isGeneratingInsight) return;
     setIsGeneratingInsight(true);
     try {
-      const url = `${API_BASE}/generate-insight?clerk_user_id=${user.id}${force ? '&force_refresh=true' : ''}`;
-      const res = await fetch(url, {
-        method: 'POST',
-      });
+      const res = await api(`/generate-insight${force ? '?force_refresh=true' : ''}`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         if (data?.insight) setInsight(data.insight);
@@ -153,7 +143,7 @@ const Dashboard: React.FC = () => {
     } finally {
       setIsGeneratingInsight(false);
     }
-  }, [user?.id, isGeneratingInsight]);
+  }, [user?.id, isGeneratingInsight, api]);
 
   return (
     <DashboardLayout>

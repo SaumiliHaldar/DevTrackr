@@ -2,13 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 import { useUser } from '@clerk/clerk-react';
+import { useApi } from './api';
 
 interface RepositoriesProps {
   repos: any[];
   isLoading?: boolean;
 }
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
 interface RepositoryModalProps {
   repo: any;
@@ -17,6 +16,7 @@ interface RepositoryModalProps {
 
 const RepositoryModal: React.FC<RepositoryModalProps> = ({ repo, onClose }) => {
   const { user } = useUser();
+  const api = useApi();
   const [activityData, setActivityData] = useState<number[]>([]);
   const [totalActivityData, setTotalActivityData] = useState<number[]>([]);
   const [isLoadingActivity, setIsLoadingActivity] = useState(false);
@@ -28,8 +28,8 @@ const RepositoryModal: React.FC<RepositoryModalProps> = ({ repo, onClose }) => {
       setIsLoadingActivity(true);
       try {
         const [repoRes, totalRes] = await Promise.all([
-          fetch(`${API_BASE}/activity/${user.id}/${repo.name}`),
-          fetch(`${API_BASE}/activity/${user.id}`)
+          api(`/activity/${encodeURIComponent(repo.name)}`),
+          api('/activity')
         ]);
         
         if (repoRes.ok) {
@@ -48,7 +48,7 @@ const RepositoryModal: React.FC<RepositoryModalProps> = ({ repo, onClose }) => {
     };
 
     fetchActivity();
-  }, [user?.id, repo?.name]);
+  }, [user?.id, repo?.name, api]);
 
   const data = activityData.length > 0 ? activityData : new Array(30).fill(0);
   const maxCommits = Math.max(...data, 1);

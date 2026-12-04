@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { useClerk, useUser } from '@clerk/clerk-react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+import { useApi } from './api';
 
 interface UserMenuProps {
   /** 'nav' = avatar trigger. 'sidebar' = full-width row trigger with name. */
@@ -22,6 +21,7 @@ const Chevron = () => (
 const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
   const { user } = useUser();
   const { signOut } = useClerk();
+  const api = useApi();
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
 
@@ -39,11 +39,11 @@ const UserMenu: React.FC<UserMenuProps> = ({ variant = 'nav' }) => {
   // Fetch once, on first open
   useEffect(() => {
     if (!open || stats || !user) return;
-    fetch(`${API_BASE}/stats/${user.id}`)
+    api('/stats')
       .then(r => (r.ok ? r.json() : null))
       .then(d => d && setStats(d))
       .catch(() => {});
-  }, [open, stats, user]);
+  }, [open, stats, user, api]);
 
   if (!user) return null;
 
