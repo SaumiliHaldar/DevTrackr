@@ -1,12 +1,13 @@
-import json
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 import httpx
 import subprocess
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+import jwt
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from prisma import Prisma
@@ -59,6 +60,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 CLERK_WEBHOOK_SECRET = os.getenv("CLERK_WEBHOOK_SECRET")
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")  # optional; any GitHub token, no scopes needed
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 if GEMINI_API_KEY:
@@ -76,9 +78,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Auth: every user-facing endpoint gets the Clerk user ID from a verified session token,
+# never from the URL, so nobody can read or change another user's data.
+CLERK_JWKS = jwt.PyJWKClient(
+    "https://api.clerk.com/v1/jwks",
+    # Clerk's API rejects Python's default urllib User-Agent with 403
+    headers={"Authorization": f"Bearer {CLERK_SECRET_KEY}", "User-Agent": "DevTrackr-backend"},
+)
+
+
+async def current_user_id(authorization: Optional[str] = Header(None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing session token")
+    token = authorization.removeprefix("Bearer ")
+    try:
+        key = await run_in_threadpool(CLERK_JWKS.get_signing_key_from_jwt, token)  # keys are cached after first fetch
+        claims = jwt.decode(token, key.key, algorithms=["RS256"], leeway=5,
+                            options={"require": ["exp", "iat", "sub"]})
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token")
+    # Reject tokens minted for some other site (Clerk's recommended `azp` check)
+    if claims.get("azp") and origins and claims["azp"] not in origins:
+        raise HTTPException(status_code=401, detail="Token issued for an unknown origin")
+    return claims["sub"]
+
+
 # Pydantic models for API
 class UserCreate(BaseModel):
-    clerkId: str
     email: str
     name: Optional[str] = None
     avatarUrl: Optional[str] = None
@@ -101,14 +127,15 @@ async def health_check_head():
 async def database_status():
     try:
         user_count = await db.user.count()
-        repo_row_count = await db.repository.count()
+        repo_row_count = await db.repo.count()
         return {
             "status": "connected",
             "user_count": user_count,
             "repo_rows": repo_row_count
         }
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        print(f"db_status error: {e}")  # log it; don't leak DB details to the public
+        return {"status": "error"}
 
 
 # Clerk Webhooks
@@ -172,22 +199,22 @@ async def clerk_webhook(
 
 # GitHub API Client
 class GitHubClient:
-    def __init__(self, access_token: str):
-        self.access_token = access_token
+    """Reads PUBLIC GitHub data. The optional server token only raises the rate limit (60 -> 5000 req/hour)."""
+    def __init__(self, username: str):
+        self.username = username
         self.base_url = "https://api.github.com"
-        self.headers = {
-            "Authorization": f"token {access_token}",
-            "Accept": "application/vnd.github.v3+json"
-        }
+        self.headers = {"Accept": "application/vnd.github.v3+json"}
+        if GITHUB_TOKEN:
+            self.headers["Authorization"] = f"token {GITHUB_TOKEN}"
 
     async def get_repositories(self):
-        """Fetch ALL repos across all pages — no artificial limits."""
+        """Fetch ALL public repos across all pages — no artificial limits."""
         all_repos = []
         page = 1
         async with httpx.AsyncClient() as client:
             while True:
                 response = await client.get(
-                    f"{self.base_url}/user/repos?sort=updated&per_page=100&page={page}",
+                    f"{self.base_url}/users/{self.username}/repos?sort=updated&per_page=100&page={page}",
                     headers=self.headers
                 )
                 response.raise_for_status()
@@ -222,37 +249,97 @@ class GitHubClient:
             return response.json()
 
 
-async def get_github_token(clerk_user_id: str):
+async def get_github_username(clerk_user_id: str = Depends(current_user_id)):
+    """The user's GitHub login, from their Clerk GitHub connection (works with Clerk's shared credentials)."""
     if not CLERK_SECRET_KEY:
         raise HTTPException(status_code=500, detail="Clerk Secret Key not configured")
 
     async with httpx.AsyncClient() as client:
         response = await client.get(
-            f"https://api.clerk.com/v1/users/{clerk_user_id}/oauth_access_tokens/oauth_github",
+            f"https://api.clerk.com/v1/users/{clerk_user_id}",
             headers={"Authorization": f"Bearer {CLERK_SECRET_KEY}"}
         )
-        if response.status_code != 200:
-            raise HTTPException(status_code=400, detail="Failed to fetch GitHub token from Clerk")
+    if response.status_code != 200:
+        raise HTTPException(status_code=400, detail="Could not load user from Clerk")
 
-        tokens = response.json()
-        if not tokens:
-            raise HTTPException(status_code=400, detail="No GitHub token found for user")
+    for account in response.json().get("external_accounts", []):
+        if account.get("provider") == "oauth_github" and account.get("username"):
+            return account["username"]
+    raise HTTPException(status_code=400, detail="No GitHub account connected")
 
-        return tokens[0].get("token")
+
+def _dt(value: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(value) if value else None  # Python 3.11+ parses GitHub's trailing "Z"
+
+
+async def save_github_data(user_id: str, repos: list, commits: list, prs: list):
+    """Write one sync's results as rows. Repos upsert, commits insert-if-new (sha is unique per user),
+    PRs are replaced because their state changes (open -> merged)."""
+    repo_ids = {}
+    for r in repos:
+        fields = {
+            'name': r['name'], 'fullName': r['fullName'], 'description': r.get('description'),
+            'language': r.get('language'), 'stargazersCount': r.get('stargazersCount', 0),
+            'forksCount': r.get('forksCount', 0), 'htmlUrl': r.get('htmlUrl'), 'updatedAt': _dt(r.get('updatedAt')),
+        }
+        row = await db.repo.upsert(
+            where={'userId_githubId': {'userId': user_id, 'githubId': r['githubId']}},
+            data={'create': {'userId': user_id, 'githubId': r['githubId'], **fields}, 'update': fields},
+        )
+        repo_ids[r['fullName']] = row.id
+
+    # Repos gone from GitHub (deleted / made private) take their commits and PRs with them (cascade)
+    await db.repo.delete_many(where={'userId': user_id, 'githubId': {'not_in': [r['githubId'] for r in repos]}})
+
+    commit_rows = [
+        {'userId': user_id, 'repoId': repo_ids[c['repoFullName']], 'sha': c['sha'], 'message': c['message'],
+         'date': _dt(c['date']), 'authorName': c.get('authorName'), 'authorEmail': c.get('authorEmail')}
+        for c in commits if c.get('repoFullName') in repo_ids
+    ]
+    if commit_rows:
+        await db.gitcommit.create_many(data=commit_rows, skip_duplicates=True)
+
+    pr_rows = [
+        {'userId': user_id, 'repoId': repo_ids[p['repoFullName']], 'githubId': p['githubId'], 'number': p['number'],
+         'title': p['title'], 'state': p['state'], 'mergedAt': _dt(p.get('mergedAt')),
+         'htmlUrl': p.get('htmlUrl'), 'createdAt': _dt(p.get('createdAt'))}
+        for p in prs if p.get('repoFullName') in repo_ids
+    ]
+    async with db.tx() as tx:
+        await tx.gitpullrequest.delete_many(where={'userId': user_id})
+        if pr_rows:
+            await tx.gitpullrequest.create_many(data=pr_rows, skip_duplicates=True)
+
+
+async def daily_commits(user_id: str, repo_name: Optional[str] = None) -> list[int]:
+    """Commits per UTC day for the last 30 days (oldest first), counted by Postgres."""
+    start = datetime.now(timezone.utc).date() - timedelta(days=29)
+    rows = await db.query_raw(
+        '''SELECT to_char(c."date", 'YYYY-MM-DD') AS day, count(*)::int AS n
+           FROM "GitCommit" c JOIN "Repo" r ON r."id" = c."repoId"
+           WHERE c."userId" = $1 AND c."date" >= $2::date
+             AND ($3::text IS NULL OR r."name" = $3 OR r."fullName" = $3)
+           GROUP BY day''',
+        user_id, start.isoformat(), repo_name,
+    )
+    counts = {row['day']: row['n'] for row in rows}
+    return [counts.get((start + timedelta(days=i)).isoformat(), 0) for i in range(30)]
+
+
+def days_ago(n: int) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(days=n)
 
 
 # GitHub Sync Route
-# Each user gets exactly ONE row in Repository, Commit, and PullRequest.
-# Every sync replaces the JSON arrays in those rows with the latest fetched data.
 @app.post("/sync-github")
 @limiter.limit("2/minute")
-async def sync_github_data(request: Request, clerk_user_id: str):
-    token = await get_github_token(clerk_user_id)
-    gh = GitHubClient(token)
-
+async def sync_github_data(request: Request, clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         raise HTTPException(status_code=404, detail="User not found in database")
+
+    username = await get_github_username(clerk_user_id)
+    gh = GitHubClient(username)
 
     # Fetch all repos (up to 100 most recently updated)
     raw_repos = await gh.get_repositories()
@@ -313,90 +400,42 @@ async def sync_github_data(request: Request, clerk_user_id: str):
         except Exception as e:
             print(f"Error fetching PRs for {repo_name}: {e}")
 
-    # Deduplicate commits by sha
-    seen_shas = set()
-    deduped_commits = []
-    for c in commits_list:
-        if c['sha'] not in seen_shas:
-            seen_shas.add(c['sha'])
-            deduped_commits.append(c)
-
-    # Deduplicate PRs by githubId
-    seen_pr_ids = set()
-    deduped_prs = []
-    for pr in prs_list:
-        if pr['githubId'] not in seen_pr_ids:
-            seen_pr_ids.add(pr['githubId'])
-            deduped_prs.append(pr)
-
-    # Upsert — one row per user in each table
-    await db.repository.upsert(
-        where={'userId': user.id},
-        data={
-            'create': {'userId': user.id, 'repositoriesData': json.dumps(repos_list)},
-            'update': {'repositoriesData': json.dumps(repos_list)}
-        }
-    )
-
-    await db.commit.upsert(
-        where={'userId': user.id},
-        data={
-            'create': {'userId': user.id, 'commitsData': json.dumps(deduped_commits)},
-            'update': {'commitsData': json.dumps(deduped_commits)}
-        }
-    )
-
-    await db.pullrequest.upsert(
-        where={'userId': user.id},
-        data={
-            'create': {'userId': user.id, 'pullRequestsData': json.dumps(deduped_prs)},
-            'update': {'pullRequestsData': json.dumps(deduped_prs)}
-        }
-    )
+    await save_github_data(user.id, repos_list, commits_list, prs_list)
+    await FastAPICache.clear()  # stats/activity are cached for 5 min; don't show pre-sync numbers
 
     return {
         "status": "success",
         "repositories_synced": len(repos_list),
-        "commits_synced": len(deduped_commits),
-        "prs_synced": len(deduped_prs)
+        "commits_synced": await db.gitcommit.count(where={'userId': user.id}),
+        "prs_synced": await db.gitpullrequest.count(where={'userId': user.id}),
     }
 
 
 # User Stats
-@app.get("/stats/{clerk_user_id}")
+@app.get("/stats")
 @cache(expire=300)
-async def get_user_stats(clerk_user_id: str):
+async def get_user_stats(clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         return {"total_commits": 0, "total_repos": 0, "total_prs": 0, "languages": {}, "pr_merge_rate": 0}
 
-    repo_row = await db.repository.find_unique(where={'userId': user.id})
-    commit_row = await db.commit.find_unique(where={'userId': user.id})
-    pr_row = await db.pullrequest.find_unique(where={'userId': user.id})
-
-    repos = repo_row.repositoriesData if repo_row else []
-    commits = commit_row.commitsData if commit_row else []
-    prs = pr_row.pullRequestsData if pr_row else []
-
-    # Language breakdown from repos
-    languages: dict[str, int] = {}
-    for repo in repos:
-        lang = repo.get("language")
-        if lang:
-            languages[lang] = languages.get(lang, 0) + 1
-
-    # PR merge rate
-    total_prs = len(prs)
-    merged_prs = sum(1 for pr in prs if pr.get("mergedAt"))
+    where = {'userId': user.id}
+    total_commits = await db.gitcommit.count(where=where)
+    total_repos = await db.repo.count(where=where)
+    total_prs = await db.gitpullrequest.count(where=where)
+    merged_prs = await db.gitpullrequest.count(where={**where, 'mergedAt': {'not': None}})
     pr_merge_rate = round((merged_prs / total_prs) * 100, 1) if total_prs > 0 else 0
+
+    lang_groups = await db.repo.group_by(['language'], where={**where, 'language': {'not': None}}, count=True)
+    languages = {g['language']: g['_count']['_all'] for g in lang_groups}
 
     # Productivity score (0-100)
     # Weighting: Commits (0.5 pts), Merged PRs (5 pts), Repos (2 pts)
-    productivity_score = min(100, (len(commits) * 0.5) + (merged_prs * 5) + (len(repos) * 2))
+    productivity_score = min(100, (total_commits * 0.5) + (merged_prs * 5) + (total_repos * 2))
 
     return {
-        "total_commits": len(commits),
-        "total_repos": len(repos),
+        "total_commits": total_commits,
+        "total_repos": total_repos,
         "total_prs": total_prs,
         "merged_prs": merged_prs,
         "pr_merge_rate": pr_merge_rate,
@@ -406,78 +445,34 @@ async def get_user_stats(clerk_user_id: str):
 
 
 # User Activity (last 30 days commit heatmap)
-@app.get("/activity/{clerk_user_id}")
+@app.get("/activity")
 @cache(expire=300)
-async def get_user_activity(clerk_user_id: str):
+async def get_user_activity(clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         return []
 
-    commit_row = await db.commit.find_unique(where={'userId': user.id})
-    commits = commit_row.commitsData if commit_row else []
-
-    thirty_days_ago = datetime.now() - timedelta(days=30)
-
-    # Build a daily count map
-    activity_map = {}
-    for i in range(30):
-        date_str = (datetime.now() - timedelta(days=i)).strftime('%Y-%m-%d')
-        activity_map[date_str] = 0
-
-    for commit in commits:
-        try:
-            commit_date_str = commit['date'][:10]  # YYYY-MM-DD
-            commit_date = datetime.strptime(commit_date_str, '%Y-%m-%d')
-            if commit_date >= thirty_days_ago and commit_date_str in activity_map:
-                activity_map[commit_date_str] += 1
-        except Exception:
-            pass
-
-    sorted_activity = [activity_map[date] for date in sorted(activity_map.keys())]
-    return sorted_activity
+    return await daily_commits(user.id)
 
 
 # Repository-specific Activity (last 30 days commit heatmap)
-@app.get("/activity/{clerk_user_id}/{repo_name:path}")
+@app.get("/activity/{repo_name:path}")
 @cache(expire=300)
-async def get_repo_activity(clerk_user_id: str, repo_name: str):
+async def get_repo_activity(repo_name: str, clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         return []
 
-    commit_row = await db.commit.find_unique(where={'userId': user.id})
-    commits = commit_row.commitsData if commit_row else []
-
-    thirty_days_ago = datetime.now() - timedelta(days=30)
-
-    # Build a daily count map
-    activity_map = {}
-    for i in range(30):
-        date_str = (datetime.now() - timedelta(days=i)).strftime('%Y-%m-%d')
-        activity_map[date_str] = 0
-
-    for commit in commits:
-        try:
-            # Filter commits by repository name
-            if commit.get('repoName') == repo_name or commit.get('repoFullName') == repo_name:
-                commit_date_str = commit['date'][:10]  # YYYY-MM-DD
-                commit_date = datetime.strptime(commit_date_str, '%Y-%m-%d')
-                if commit_date >= thirty_days_ago and commit_date_str in activity_map:
-                    activity_map[commit_date_str] += 1
-        except Exception:
-            pass
-
-    sorted_activity = [activity_map[date] for date in sorted(activity_map.keys())]
-    return sorted_activity
+    return await daily_commits(user.id, repo_name)
 
 
 @app.post("/sync-user")
-async def sync_user(user: UserCreate):
+async def sync_user(user: UserCreate, clerk_user_id: str = Depends(current_user_id)):
     return await db.user.upsert(
-        where={'clerkId': user.clerkId},
+        where={'clerkId': clerk_user_id},
         data={
             'create': {
-                'clerkId': user.clerkId,
+                'clerkId': clerk_user_id,
                 'email': user.email,
                 'name': user.name,
                 'avatarUrl': user.avatarUrl
@@ -490,49 +485,24 @@ async def sync_user(user: UserCreate):
         }
     )
 
-@app.get("/users")
-async def get_users():
-    return await db.user.find_many()
-
 @app.get("/repos")
-async def get_repos(clerk_user_id: Optional[str] = None):
-    if clerk_user_id:
-        user = await db.user.find_unique(where={'clerkId': clerk_user_id})
-        if not user:
-            return []
-        repo_row = await db.repository.find_unique(where={'userId': user.id})
-        if not repo_row:
-            return []
-        return repo_row.repositoriesData
-    
-    # Fallback to returning all repos across all users if requested
-    all_repo_rows = await db.repository.find_many()
-    all_repos = []
-    for row in all_repo_rows:
-        all_repos.extend(row.repositoriesData)
-    return all_repos
+async def get_repos(clerk_user_id: str = Depends(current_user_id)):
+    user = await db.user.find_unique(where={'clerkId': clerk_user_id})
+    if not user:
+        return []
+    return await db.repo.find_many(where={'userId': user.id}, order={'updatedAt': 'desc'})
 
 
 # AI Insight Generation
 @app.post("/generate-insight")
 @limiter.limit("3/minute")
-async def generate_insights(request: Request, clerk_user_id: str, force_refresh: bool = False):
+async def generate_insights(request: Request, force_refresh: bool = False, clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    commit_row = await db.commit.find_unique(where={'userId': user.id})
-    repo_row = await db.repository.find_unique(where={'userId': user.id})
-
-    commits = commit_row.commitsData if commit_row else []
-    repos = repo_row.repositoriesData if repo_row else []
-
-    # Filter last 30 days
-    thirty_days_ago = datetime.now() - timedelta(days=30)
-    recent_commits = [
-        c for c in commits
-        if datetime.strptime(c['date'][:10], '%Y-%m-%d') >= thirty_days_ago
-    ]
+    recent_commits = await db.gitcommit.count(where={'userId': user.id, 'date': {'gte': days_ago(30)}})
+    total_repos = await db.repo.count(where={'userId': user.id})
 
     # Caching logic: check if we have a recent insight (last 24 hours)
     if not force_refresh:
@@ -557,7 +527,7 @@ async def generate_insights(request: Request, clerk_user_id: str, force_refresh:
     dev_name = user.name if user.name else "the developer"
     prompt = (
         f"Write a simple, crisp, and highly professional 2-3 sentence productivity report summarizing this GitHub activity for {dev_name}: "
-        f"{len(recent_commits)} commits across {len(repos)} repositories in 30 days. "
+        f"{recent_commits} commits across {total_repos} repositories in 30 days. "
         f"Speak directly to the developer data. Do not start with '{dev_name}' or explicitly repeat their name. "
         f"Sound like a senior engineer giving a quick, encouraging performance review. Do not use sci-fi, robotic, or overly flowery language."
     )
@@ -581,7 +551,7 @@ async def generate_insights(request: Request, clerk_user_id: str, force_refresh:
 # Repo-Specific AI Insight Generation (Returns on-the-fly analysis)
 @app.post("/generate-repo-insight")
 @limiter.limit("5/minute")
-async def generate_repo_insights(request: Request, clerk_user_id: str, repo_name: str):
+async def generate_repo_insights(request: Request, repo_name: str, clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -589,26 +559,15 @@ async def generate_repo_insights(request: Request, clerk_user_id: str, repo_name
     if not GEMINI_API_KEY:
         return {"insight": "AI Insights not configured. Set GEMINI_API_KEY in backend .env to enable analysis."}
 
-    commit_row = await db.commit.find_unique(where={'userId': user.id})
-    commits = commit_row.commitsData if commit_row else []
-
-    # Filter last 30 days for this specific repo
-    thirty_days_ago = datetime.now() - timedelta(days=30)
-    repo_commits = [
-        c for c in commits
-        if (c.get('repoName') == repo_name or c.get('repoFullName') == repo_name)
-    ]
-    
-    recent_commits = [
-        c for c in repo_commits
-        if datetime.strptime(c['date'][:10], '%Y-%m-%d') >= thirty_days_ago
-    ]
+    in_repo = {'userId': user.id, 'repo': {'is': {'OR': [{'name': repo_name}, {'fullName': repo_name}]}}}
+    repo_commits = await db.gitcommit.count(where=in_repo)
+    recent_commits = await db.gitcommit.count(where={**in_repo, 'date': {'gte': days_ago(30)}})
 
     dev_name = user.name if user.name else "this developer"
     
     prompt = (
         f"Write a very brief, concise, and professional 2-3 sentence insight about {dev_name}'s recent work on the repository '{repo_name}'. "
-        f"They made {len(recent_commits)} commits in the last 30 days out of {len(repo_commits)} total commits. "
+        f"They made {recent_commits} commits in the last 30 days out of {repo_commits} total commits. "
         f"Speak directly to the data. Keep it highly analytical, encouraging, and sound like a senior engineer reviewing their specific repository contribution. "
         f"Do not start with their name. No robotic or overly flowery language."
     )
@@ -623,8 +582,8 @@ async def generate_repo_insights(request: Request, clerk_user_id: str, repo_name
         return {"insight": "Unable to generate insight at this time. Delta stream offline."}
 
 
-@app.get("/insight/{clerk_user_id}")
-async def get_insight(clerk_user_id: str):
+@app.get("/insight")
+async def get_insight(clerk_user_id: str = Depends(current_user_id)):
     user = await db.user.find_unique(where={'clerkId': clerk_user_id})
     if not user:
         return {"insight": None}

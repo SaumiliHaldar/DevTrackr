@@ -30,8 +30,13 @@ model User {
   commits      Commit?
   pullRequests PullRequest?
   insights     Insight?
+
+  repos        Repo[]
+  gitCommits   GitCommit[]
+  gitPRs       GitPullRequest[]
 }
 
+// LEGACY (JSON blobs): read only by the old deployed backend. Drop after the new backend is live.
 // Each user has exactly ONE row here.
 // `repositoriesData` is a JSON array of all their repos.
 // e.g. [{ "githubId": 123, "name": "my-repo", "language": "Python", ... }, ...]
@@ -71,4 +76,60 @@ model Insight {
   userId    String   @unique
   user      User     @relation(fields: [userId], references: [id])
   createdAt DateTime @default(now())
+}
+
+// ---- Normalized tables: one row per repo / commit / PR ----
+
+model Repo {
+  id          String           @id @default(cuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  githubId    BigInt
+  name        String
+  fullName    String
+  description String?
+  language    String?
+  stargazersCount Int          @default(0)
+  forksCount  Int              @default(0)
+  htmlUrl     String?
+  updatedAt   DateTime?
+  commits     GitCommit[]
+  pullRequests GitPullRequest[]
+
+  @@unique([userId, githubId])
+}
+
+model GitCommit {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repoId      String
+  repo        Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  sha         String
+  message     String
+  date        DateTime
+  authorName  String?
+  authorEmail String?
+
+  @@unique([userId, sha])
+  @@index([userId, date])
+  @@index([repoId, date])
+}
+
+model GitPullRequest {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repoId    String
+  repo      Repo      @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  githubId  BigInt
+  number    Int
+  title     String
+  state     String
+  mergedAt  DateTime?
+  htmlUrl   String?
+  createdAt DateTime?
+
+  @@unique([userId, githubId])
+  @@index([userId, mergedAt])
 }
